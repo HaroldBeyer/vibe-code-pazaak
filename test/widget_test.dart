@@ -5,7 +5,7 @@ import 'package:void_deck/main.dart';
 import 'package:void_deck/duel.dart';
 
 void main() {
-  test('100 duelos terminam com três vitórias', () {
+  test('100 duelos duram exatamente três rodadas', () {
     for (int i = 0; i < 100; i++) {
       final g = Duel(standard, random: Random(i));
       for (int j = 0; j < 500 && !g.finished; j++) {
@@ -21,7 +21,9 @@ void main() {
         g.commit(g.you.total >= g.target - 2);
       }
       expect(g.finished, isTrue);
-      expect(g.you.wins + g.bot.wins, lessThan(6));
+      expect(g.round, 3);
+      expect(g.scores.length, 3);
+      expect(g.you.wins + g.bot.wins, lessThanOrEqualTo(3));
     }
   });
   test('mesa vazia, sorteio e trava com carta da mão', () {
@@ -50,6 +52,23 @@ void main() {
       expect(g.phase, Phase.done);
     }
   });
+  test('o vencedor da última rodada pode perder o duelo', () {
+    for (final tie in [false, true]) {
+      final g = Duel(standard);
+      for (final n in [20, tie ? 18 : 19, 17]) {
+        g.phase = Phase.input;
+        g.you.field.add(n);
+        g.bot.field.add(18);
+        g.bot.stopped = true;
+        g.commit(true);
+        g.next();
+      }
+      expect(g.finished, isTrue);
+      expect(g.winner, tie ? null : g.you);
+      expect(g.bot.wins, 1);
+      expect(g.round, 3);
+    }
+  });
   testWidgets('edita, salva e joga', (t) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -61,6 +80,14 @@ void main() {
     }
 
     await tap('CONFIGURAÇÕES');
+    await tap('NOX');
+    expect(prefs.getInt('profile'), 4);
+    await tap('Pulse');
+    expect(prefs.getInt('track'), 1);
+    await tap('Nebula');
+    expect(prefs.getInt('track'), 2);
+    await tap('Trilha sonora');
+    expect(prefs.getBool('music'), false);
     await tap('LYRA');
     expect(prefs.getInt('profile'), 3);
     await tap('VOLTAR');

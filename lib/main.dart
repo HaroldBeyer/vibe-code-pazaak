@@ -51,6 +51,7 @@ class _ConsoleState extends State<Console> {
   }
 
   void go(PageId p) {
+    sound.champion = null;
     sound.cue(p == PageId.table ? 'coin' : 'tap');
     setState(() => page = p);
   }
@@ -60,7 +61,12 @@ class _ConsoleState extends State<Console> {
       sound.cue('coin');
       return;
     }
-    if (game.finished || game.phase == Phase.done) {
+    if (game.finished && game.winner != null) {
+      sound.champion = game.winner == game.you ? profile : 5;
+      sound.sync();
+      return;
+    }
+    if (game.phase == Phase.done) {
       sound.cue(switch (game.result) {
         'Empate' => 'tie',
         'Você venceu' => 'win',
@@ -86,7 +92,7 @@ class _ConsoleState extends State<Console> {
   }
 
   late int profile = widget.prefs.getInt('profile') ?? 0;
-  static const names = ['NARA', 'VEX', 'RAI', 'LYRA', 'JAX'];
+  static const names = ['NARA', 'VEX', 'RAI', 'LYRA', 'NOX', 'K-07'];
   Future<void> runTurns() async {
     final duel = game;
     while (duel.phase != Phase.input && duel.phase != Phase.done) {
@@ -125,13 +131,15 @@ class _ConsoleState extends State<Console> {
       decoration: BoxDecoration(
           shape: BoxShape.circle,
           border: Border.all(color: i == 5 ? red : ice, width: 2)),
-      child: OverflowBox(
-          minWidth: size * 3,
-          maxWidth: size * 3,
-          minHeight: size * 2,
-          maxHeight: size * 2,
-          alignment: Alignment((i % 3) - 1.0, i < 3 ? -1 : 1),
-          child: Image.asset('assets/crew.jpg', fit: BoxFit.fill)));
+      child: i == 4
+          ? Image.asset('assets/nox.jpg', fit: BoxFit.cover)
+          : OverflowBox(
+              minWidth: size * 3,
+              maxWidth: size * 3,
+              minHeight: size * 2,
+              maxHeight: size * 2,
+              alignment: Alignment((i % 3) - 1.0, i < 3 ? -1 : 1),
+              child: Image.asset('assets/crew.jpg', fit: BoxFit.fill)));
   List<Widget> settings() => [
         label('CONFIGURAÇÕES', 22, Colors.white),
         gap,
@@ -162,6 +170,17 @@ class _ConsoleState extends State<Console> {
         gap,
         label('PERFIL ATIVO  /  ${names[profile]}'),
         audioSetting('Trilha sonora', 'music', sound.music),
+        Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+          for (int i = 0; i < Soundtrack.tracks.length; i++)
+            ChoiceChip(
+                label: Text(Soundtrack.tracks[i]),
+                selected: sound.track == i,
+                onSelected: (_) {
+                  widget.prefs.setInt('track', i);
+                  setState(() {});
+                  sound.cue('tap');
+                })
+        ]),
         audioSetting('Efeitos sonoros', 'effects', sound.effects),
         action('VOLTAR', Icons.check, () => go(PageId.home), hot: true)
       ];
@@ -341,7 +360,7 @@ class _ConsoleState extends State<Console> {
         builder: (ctx) => AlertDialog(
                 title: const Text('Como jogar'),
                 content: const Text(
-                    'Vença três rodadas. A moeda decide quem começa cada rodada. Ao atingir 20, você para automaticamente. Chegue mais perto sem passar. Empate não dá ponto.\n\nCada turno começa com uma carta de 1 a 9. Toque em até uma carta da mão para ajustar o total. Se passar, use uma negativa antes de confirmar.\n\nEncerrar turno passa a vez. Parar fixa seu total e deixa o rival terminar. As quatro cartas da mão duram a partida inteira.'),
+                    'A partida dura três rodadas. Quem vencer mais rodadas ganha. Se o placar ficar igual, a partida termina empatada. A moeda decide quem começa cada rodada. Ao atingir 20, você para automaticamente. Chegue mais perto sem passar. Empate não dá ponto.\n\nCada turno começa com uma carta de 1 a 9. Toque em até uma carta da mão para ajustar o total. Se passar, use uma negativa antes de confirmar.\n\nEncerrar turno passa a vez. Parar fixa seu total e deixa o rival terminar. As quatro cartas da mão duram a partida inteira.'),
                 actions: [
                   TextButton(
                       onPressed: () {
@@ -444,11 +463,55 @@ class _ConsoleState extends State<Console> {
         const SizedBox(height: 8),
         strip([for (final n in p.field) card(n, null, 34, false)])
       ]);
+  Widget scoreboard() =>
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        label(names[profile], 14, ice),
+        const SizedBox(width: 16),
+        label('${game.you.wins}  ×  ${game.bot.wins}', 26, Colors.white),
+        const SizedBox(width: 16),
+        label('K-07', 14, red)
+      ]);
+  List<Widget> finale() {
+    final winner = game.winner;
+    final id = winner == game.you ? profile : 5;
+    return [
+      label('FIM DA PARTIDA', 13, steel),
+      const SizedBox(height: 8),
+      label(winner == null ? 'EMPATE' : '${names[id]} VENCEU!', 26,
+          winner == game.bot ? red : ice),
+      if (winner != null)
+        VictoryDance(id)
+      else
+        Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [avatar(profile, 80), avatar(5, 80)]),
+      scoreboard(),
+      gap,
+      panel([
+        for (final (i, score) in game.scores.indexed)
+          Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    label('${score.$1}', 17, score.$1 > 20 ? red : ice),
+                    label('RODADA ${i + 1}'),
+                    label('${score.$2}', 17, score.$2 > 20 ? red : Colors.white)
+                  ]))
+      ]),
+      action('REVANCHE', Icons.refresh, start, hot: true),
+      action('MENU INICIAL', Icons.home_outlined, () => go(PageId.home))
+    ];
+  }
+
   List<Widget> table() {
     final g = game, p = g.you;
+    if (g.finished) return finale();
     final over = p.total > g.target;
     return [
-      label('RODADA ${g.round}    /    META ${g.target}', 19, Colors.white),
+      label('RODADA ${g.round} DE 3   /   META ${g.target}', 15, steel),
+      const SizedBox(height: 6),
+      scoreboard(),
       gap,
       side(g.bot, 'K-07'),
       const SizedBox(height: 10),
@@ -459,11 +522,10 @@ class _ConsoleState extends State<Console> {
       else if (g.phase == Phase.robot || g.phase == Phase.deal)
         label(g.phase == Phase.robot ? 'VEZ DE K-07' : 'SUA VEZ', 14, ice)
       else if (g.result != null) ...[
-        label(g.finished ? 'FIM DA PARTIDA' : 'FIM DA RODADA'),
+        label('FIM DA RODADA'),
         label(g.result!, 26, Colors.white),
         gap,
-        action(g.finished ? 'REVANCHE' : 'PRÓXIMA RODADA', Icons.arrow_forward,
-            g.finished ? start : () => move(g.next),
+        action('PRÓXIMA RODADA', Icons.arrow_forward, () => move(g.next),
             hot: true)
       ] else ...[
         label(
@@ -590,4 +652,32 @@ class Reactor extends CustomPainter {
 
   @override
   bool shouldRepaint(Reactor oldDelegate) => false;
+}
+
+class VictoryDance extends StatelessWidget {
+  final int pilot;
+  const VictoryDance(this.pilot, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(
+      child: TweenAnimationBuilder<double>(
+          duration: const Duration(seconds: 5),
+          tween: Tween(begin: 0, end: 20),
+          child: Image.asset('assets/dance.jpg', fit: BoxFit.fill),
+          builder: (context, t, sheet) {
+            final frame = t.floor() % 4;
+            const size = 172.0;
+            return ClipRRect(
+                borderRadius: BorderRadius.circular(26),
+                child: SizedBox.square(
+                    dimension: size,
+                    child: OverflowBox(
+                        minWidth: size * 4,
+                        maxWidth: size * 4,
+                        minHeight: size * 6,
+                        maxHeight: size * 6,
+                        alignment:
+                            Alignment(frame * 2 / 3 - 1, pilot * 2 / 5 - 1),
+                        child: sheet)));
+          }));
 }

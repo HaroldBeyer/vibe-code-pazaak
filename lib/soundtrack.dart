@@ -9,29 +9,38 @@ class Soundtrack {
   AudioPlayer? background;
   final pool = <AudioPlayer>[];
   int index = 0;
-  bool playing = false;
+  static const tracks = ['Orbit', 'Pulse', 'Nebula'];
+  int get track => prefs.getInt('track') ?? 0;
   bool get music => prefs.getBool('music') ?? true;
   bool get effects => prefs.getBool('effects') ?? true;
+  int? champion;
+  String? current;
+  Future<void> pending = Future.value();
+  bool disposed = false;
 
-  Future<void> sync() async {
-    if (!enabled || playing == music) return;
-    playing = music;
-    try {
+  void sync() {
+    if (!enabled) return;
+    pending = pending.then((_) async {
+      if (disposed) return;
+      final clip = !music
+          ? null
+          : champion == null
+              ? tracks[track].toLowerCase()
+              : 'victory$champion';
+      if (clip == current) return;
       final player = background ??= AudioPlayer();
-      if (!music) {
-        await player.pause();
-        return;
-      }
-      if (player.state == PlayerState.paused) {
-        await player.resume();
-        return;
-      }
-      await player.setReleaseMode(ReleaseMode.loop);
-      if (music) await player.play(AssetSource('audio/orbit.mp3'), volume: .32);
-    } catch (e) {
-      playing = false;
+      await player.stop();
+      current = null;
+      if (clip == null || disposed) return;
+      final loop = champion == null;
+      await player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.stop);
+      if (disposed) return;
+      await player.play(AssetSource('audio/$clip.mp3'),
+          volume: loop ? 0.32 : 0.56);
+      current = clip;
+    }).catchError((Object e) {
       debugPrint('Música indisponível: $e');
-    }
+    });
   }
 
   Future<void> cue(String clip) async {
@@ -48,7 +57,8 @@ class Soundtrack {
   }
 
   void dispose() {
-    background?.dispose();
+    disposed = true;
+    pending.whenComplete(() => background?.dispose());
     for (final p in pool) {
       p.dispose();
     }

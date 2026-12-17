@@ -26,7 +26,14 @@ class Duel {
   late Phase phase;
   bool used = false, heads = true;
   String? result;
-  bool get finished => you.wins == 3 || bot.wins == 3;
+  static const rounds = 3;
+  final scores = <(int, int)>[];
+  bool get finished => scores.length == rounds;
+  Pilot? get winner {
+    if (!finished || you.wins == bot.wins) return null;
+    return you.wins > bot.wins ? you : bot;
+  }
+
   Duel(List<int> deck, {Random? random}) : rng = random ?? Random() {
     you = Pilot(deck, rng);
     bot = Pilot(standard, rng);
@@ -113,6 +120,7 @@ class Duel {
           : diff > 0
               ? 'Você venceu'
               : 'K-07 venceu';
+      scores.add((you.total, bot.total));
       phase = Phase.done;
     }
   }
