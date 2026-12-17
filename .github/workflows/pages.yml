@@ -25,6 +25,13 @@ jobs:
       - run: flutter pub get
       - run: flutter test
       - run: flutter build web --release --base-href /vibe-code-pazaak/ --web-renderer html --pwa-strategy=none
+      - name: Version web bundles
+        run: |
+          cd build/web
+          cp main.dart.js "main-$GITHUB_SHA.dart.js"
+          sed -i "s/main\.dart\.js/main-$GITHUB_SHA.dart.js/g" flutter_bootstrap.js
+          cp flutter_bootstrap.js "bootstrap-$GITHUB_SHA.js"
+          sed -i "s/flutter_bootstrap\.js/bootstrap-$GITHUB_SHA.js/g" index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
