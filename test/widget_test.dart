@@ -53,7 +53,7 @@ void main() {
   testWidgets('edita, salva e joga', (t) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    await t.pumpWidget(VoidDeck(prefs));
+    await t.pumpWidget(VoidDeck(prefs, audio: false));
     Future<void> tap(String s) async {
       await t.ensureVisible(find.text(s).first);
       await t.tap(find.text(s).first);

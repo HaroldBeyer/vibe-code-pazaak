@@ -1,3 +1,4 @@
+import 'soundtrack.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -14,19 +15,21 @@ Future<void> main() async {
 
 class VoidDeck extends StatelessWidget {
   final SharedPreferences prefs;
-  const VoidDeck(this.prefs, {super.key});
+  final bool audio;
+  const VoidDeck(this.prefs, {super.key, this.audio = true});
   @override
   Widget build(BuildContext context) => MaterialApp(
       title: 'Void Deck',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true)
           .copyWith(colorScheme: const ColorScheme.dark(primary: red)),
-      home: Console(prefs));
+      home: Console(prefs, audio));
 }
 
 class Console extends StatefulWidget {
   final SharedPreferences prefs;
-  const Console(this.prefs, {super.key});
+  final bool audio;
+  const Console(this.prefs, this.audio, {super.key});
   @override
   State<Console> createState() => _ConsoleState();
 }
@@ -40,7 +43,42 @@ class _ConsoleState extends State<Console> {
   List<int> draft = [];
   late Duel game;
   PageId page = PageId.home;
-  void go(PageId p) => setState(() => page = p);
+  late final sound = Soundtrack(widget.prefs, widget.audio);
+  @override
+  void dispose() {
+    sound.dispose();
+    super.dispose();
+  }
+
+  void go(PageId p) {
+    sound.cue(p == PageId.table ? 'coin' : 'tap');
+    setState(() => page = p);
+  }
+
+  void feedbackForTurn() {
+    if (game.phase == Phase.toss) {
+      sound.cue('coin');
+      return;
+    }
+    if (game.finished || game.phase == Phase.done) {
+      sound.cue(switch (game.result) {
+        'Empate' => 'tie',
+        'Você venceu' => 'win',
+        _ => 'loss'
+      });
+    } else if (game.you.total == 20 && game.you.stopped) {
+      sound.cue('lock');
+    }
+  }
+
+  Widget audioSetting(String title, String key, bool value) => SwitchListTile(
+      title: Text(title),
+      value: value,
+      onChanged: (v) {
+        widget.prefs.setBool(key, v);
+        setState(() {});
+        sound.cue('tap');
+      });
   void start() {
     game = Duel(deck);
     go(PageId.table);
@@ -48,7 +86,7 @@ class _ConsoleState extends State<Console> {
   }
 
   late int profile = widget.prefs.getInt('profile') ?? 0;
-  static const names = ['NARA', 'VEX', 'RAI', 'LYRA', 'ECHO'];
+  static const names = ['NARA', 'VEX', 'RAI', 'LYRA', 'JAX'];
   Future<void> runTurns() async {
     final duel = game;
     while (duel.phase != Phase.input && duel.phase != Phase.done) {
@@ -59,12 +97,24 @@ class _ConsoleState extends State<Console> {
         _ => 420
       }));
       if (!mounted || page != PageId.table || duel != game) return;
+      final before = duel.phase;
       setState(duel.advance);
+      if (before != Phase.toss) sound.cue('deal');
+      if (duel.phase == Phase.done ||
+          (before == Phase.deal && duel.you.total == 20) ||
+          (before == Phase.robot && duel.bot.total == 20)) {
+        if (duel.phase == Phase.done) {
+          feedbackForTurn();
+        } else {
+          sound.cue('lock');
+        }
+      }
     }
   }
 
   void move(void Function() fn) {
     setState(fn);
+    feedbackForTurn();
     runTurns();
   }
 
@@ -95,6 +145,7 @@ class _ConsoleState extends State<Console> {
               for (int i = 0; i < 5; i++)
                 TextButton(
                     onPressed: () {
+                      sound.cue('profile');
                       setState(() => profile = i);
                       widget.prefs.setInt('profile', i);
                     },
@@ -110,6 +161,8 @@ class _ConsoleState extends State<Console> {
             ]),
         gap,
         label('PERFIL ATIVO  /  ${names[profile]}'),
+        audioSetting('Trilha sonora', 'music', sound.music),
+        audioSetting('Efeitos sonoros', 'effects', sound.effects),
         action('VOLTAR', Icons.check, () => go(PageId.home), hot: true)
       ];
   Widget coin() => TweenAnimationBuilder<double>(
@@ -281,17 +334,24 @@ class _ConsoleState extends State<Console> {
         action('CONFIGURAÇÕES', Icons.settings, () => go(PageId.settings)),
         TextButton(onPressed: rules, child: label('COMO JOGAR'))
       ];
-  void rules() => showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-              title: const Text('Como jogar'),
-              content: const Text(
-                  'Vença três rodadas. A moeda decide quem começa cada rodada. Ao atingir 20, você para automaticamente. Chegue mais perto sem passar. Empate não dá ponto.\n\nCada turno começa com uma carta de 1 a 9. Toque em até uma carta da mão para ajustar o total. Se passar, use uma negativa antes de confirmar.\n\nEncerrar turno passa a vez. Parar fixa seu total e deixa o rival terminar. As quatro cartas da mão duram a partida inteira.'),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('Entendi'))
-              ]));
+  void rules() {
+    sound.cue('tap');
+    showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+                title: const Text('Como jogar'),
+                content: const Text(
+                    'Vença três rodadas. A moeda decide quem começa cada rodada. Ao atingir 20, você para automaticamente. Chegue mais perto sem passar. Empate não dá ponto.\n\nCada turno começa com uma carta de 1 a 9. Toque em até uma carta da mão para ajustar o total. Se passar, use uma negativa antes de confirmar.\n\nEncerrar turno passa a vez. Parar fixa seu total e deixa o rival terminar. As quatro cartas da mão duram a partida inteira.'),
+                actions: [
+                  TextButton(
+                      onPressed: () {
+                        sound.cue('tap');
+                        Navigator.pop(ctx);
+                      },
+                      child: const Text('Entendi'))
+                ]));
+  }
+
   List<Widget> edit() => [
         label('EDITAR DECK', 25, Colors.white),
         gap,
@@ -300,7 +360,10 @@ class _ConsoleState extends State<Console> {
           gap,
           strip([
             for (int i = 0; i < draft.length; i++)
-              card(draft[i], () => setState(() => draft.removeAt(i)), 44)
+              card(draft[i], () {
+                sound.cue('remove');
+                setState(() => draft.removeAt(i));
+              }, 44)
           ]),
           gap,
           const Text('Toque para remover', textAlign: TextAlign.center)
@@ -317,11 +380,17 @@ class _ConsoleState extends State<Console> {
                       i * sign,
                       draft.length == 10
                           ? null
-                          : () => setState(() => draft.add(i * sign)),
+                          : () {
+                              sound.cue('play');
+                              setState(() => draft.add(i * sign));
+                            },
                       40)
               ])),
         TextButton(
-            onPressed: () => setState(() => draft.clear()),
+            onPressed: () {
+              sound.cue('remove');
+              setState(() => draft.clear());
+            },
             child: const Text('Limpar deck')),
         action(
             'SALVAR DECK',
@@ -329,6 +398,7 @@ class _ConsoleState extends State<Console> {
             draft.length != 10
                 ? null
                 : () async {
+                    sound.cue('save');
                     final copy = draft.toList();
                     await widget.prefs.setStringList(
                         'deck', copy.map((e) => e.toString()).toList());
@@ -409,16 +479,26 @@ class _ConsoleState extends State<Console> {
             opacity: g.used ? 0.45 : 1,
             child: strip([
               for (int i = 0; i < p.hand.length; i++)
-                card(p.hand[i], g.used ? null : () => move(() => g.play(i)), 56)
+                card(
+                    p.hand[i],
+                    g.used
+                        ? null
+                        : () {
+                            sound.cue('play');
+                            move(() => g.play(i));
+                          },
+                    56)
             ])),
         gap,
         if (p.total < g.target)
-          action('ENCERRAR TURNO', Icons.arrow_forward,
-              () => move(() => g.commit(false)),
-              hot: true),
-        action(over ? 'CEDER RODADA' : 'PARAR', Icons.pan_tool_outlined,
-            () => move(() => g.commit(true)),
-            hot: p.total >= g.target)
+          action('ENCERRAR TURNO', Icons.arrow_forward, () {
+            sound.cue('turn');
+            move(() => g.commit(false));
+          }, hot: true),
+        action(over ? 'CEDER RODADA' : 'PARAR', Icons.pan_tool_outlined, () {
+          sound.cue('hold');
+          move(() => g.commit(true));
+        }, hot: p.total >= g.target)
       ]
     ];
   }
