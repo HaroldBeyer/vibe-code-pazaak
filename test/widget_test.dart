@@ -13,11 +13,41 @@ void main() {
           g.next();
           continue;
         }
+        if (g.phase != Phase.input) {
+          g.advance();
+          continue;
+        }
         if (g.you.total > g.target && g.you.hand.isNotEmpty) g.play(0);
         g.commit(g.you.total >= g.target - 2);
       }
       expect(g.finished, isTrue);
       expect(g.you.wins + g.bot.wins, lessThan(6));
+    }
+  });
+  test('mesa vazia, sorteio e trava com carta da mão', () {
+    for (final heads in [true, false]) {
+      final g = Duel(standard)..heads = heads;
+      expect(g.you.field, isEmpty);
+      expect(g.bot.field, isEmpty);
+      g.advance();
+      g.advance();
+      expect(g.bot.field.isEmpty, heads);
+      expect(g.you.field.isEmpty, !heads);
+      if (!heads) g.advance();
+      g.you.field
+        ..clear()
+        ..add(18);
+      g.you.hand
+        ..clear()
+        ..add(2);
+      g.play(0);
+      expect(g.you.stopped, isTrue);
+      expect(g.phase, Phase.robot);
+      while (g.phase == Phase.robot) {
+        g.advance();
+      }
+      expect(g.you.total, 20);
+      expect(g.phase, Phase.done);
     }
   });
   testWidgets('edita, salva e joga', (t) async {
@@ -30,6 +60,10 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    await tap('CONFIGURAÇÕES');
+    await tap('LYRA');
+    expect(prefs.getInt('profile'), 3);
+    await tap('VOLTAR');
     await tap('EDITAR DECK');
     await tap('+1');
     await tap('+6');
@@ -37,7 +71,13 @@ void main() {
     expect(prefs.getStringList('deck')!.last, '6');
     await tap('INICIAR JOGO');
     await tap('DESAFIAR K-07');
+    for (int i = 0; i < 7; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
     await tap('PARAR');
+    for (int i = 0; i < 14; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
     expect(find.text('PRÓXIMA RODADA'), findsOneWidget);
   });
 }

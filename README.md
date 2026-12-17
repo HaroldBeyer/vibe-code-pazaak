@@ -4,9 +4,9 @@ Duelo orbital para um jogador, feito em Flutter para Web e Android.
 
 ## Jogar
 
-Monte um deck de dez cartas de +1 a +6 e −1 a −6. Vale repetir. Quatro delas formam sua mão para a partida inteira. O deck fica salvo no dispositivo.
+Escolha um dos cinco retratos em Configurações. O perfil fica salvo no dispositivo. Monte um deck de dez cartas de +1 a +6 e −1 a −6. Vale repetir. Quatro delas formam sua mão para a partida inteira. O deck fica salvo no dispositivo.
 
-Desafie K-07 e vença três rodadas. A cada rodada a meta muda entre 18 e 22. Cada turno traz uma carta de 1 a 9. Use até uma carta da mão antes de comprar de novo ou parar. Se passar da meta, uma carta negativa pode salvar a rodada. Empates não dão pontos.
+Desafie K-07 e vença três rodadas. A mesa começa vazia e a moeda decide a primeira jogada de cada rodada. Cara favorece você e coroa favorece o droide. Ao atingir 20, o jogador para automaticamente. Cada turno traz uma carta de 1 a 9. Use até uma carta da mão antes de passar a vez ou parar. Se passar da meta, uma carta negativa pode salvar a rodada. Empates não dão pontos.
 
 ## Desenvolvimento
 

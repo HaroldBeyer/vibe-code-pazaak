@@ -31,7 +31,7 @@ class Console extends StatefulWidget {
   State<Console> createState() => _ConsoleState();
 }
 
-enum PageId { home, edit, rival, table }
+enum PageId { home, edit, rival, table, settings }
 
 class _ConsoleState extends State<Console> {
   late List<int> deck =
@@ -44,7 +44,122 @@ class _ConsoleState extends State<Console> {
   void start() {
     game = Duel(deck);
     go(PageId.table);
+    runTurns();
   }
+
+  late int profile = widget.prefs.getInt('profile') ?? 0;
+  static const names = ['NARA', 'VEX', 'RAI', 'LYRA', 'ECHO'];
+  Future<void> runTurns() async {
+    final duel = game;
+    while (duel.phase != Phase.input && duel.phase != Phase.done) {
+      await Future<void>.delayed(Duration(
+          milliseconds: switch (duel.phase) {
+        Phase.toss => 2900,
+        Phase.robot => 850,
+        _ => 420
+      }));
+      if (!mounted || page != PageId.table || duel != game) return;
+      setState(duel.advance);
+    }
+  }
+
+  void move(void Function() fn) {
+    setState(fn);
+    runTurns();
+  }
+
+  Widget avatar(int i, double size) => Container(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: i == 5 ? red : ice, width: 2)),
+      child: OverflowBox(
+          minWidth: size * 3,
+          maxWidth: size * 3,
+          minHeight: size * 2,
+          maxHeight: size * 2,
+          alignment: Alignment((i % 3) - 1.0, i < 3 ? -1 : 1),
+          child: Image.asset('assets/crew.jpg', fit: BoxFit.fill)));
+  List<Widget> settings() => [
+        label('CONFIGURAÇÕES', 22, Colors.white),
+        gap,
+        label('ESCOLHA SEU PERSONAGEM'),
+        gap,
+        Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 10,
+            runSpacing: 12,
+            children: [
+              for (int i = 0; i < 5; i++)
+                TextButton(
+                    onPressed: () {
+                      setState(() => profile = i);
+                      widget.prefs.setInt('profile', i);
+                    },
+                    style: TextButton.styleFrom(
+                        backgroundColor: i == profile
+                            ? red.withOpacity(.22)
+                            : Colors.white10),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      avatar(i, 84),
+                      const SizedBox(height: 8),
+                      label(names[i], 12, i == profile ? red : Colors.white)
+                    ]))
+            ]),
+        gap,
+        label('PERFIL ATIVO  /  ${names[profile]}'),
+        action('VOLTAR', Icons.check, () => go(PageId.home), hot: true)
+      ];
+  Widget coin() => TweenAnimationBuilder<double>(
+      key: ValueKey(game.round),
+      duration: const Duration(milliseconds: 1850),
+      tween: Tween(begin: 0, end: 1),
+      builder: (context, t, _) {
+        final angle = (game.heads ? 8 : 9) * pi * Curves.easeOut.transform(t);
+        final face = cos(angle) >= 0;
+        final c = face ? ice : red;
+        return Column(children: [
+          label('CARA  /  VOCÊ      •      COROA  /  K-07', 11),
+          SizedBox(
+              height: 144,
+              child: Center(
+                  child: Transform.translate(
+                      offset: Offset(0, 20 - 46 * sin(pi * t)),
+                      child: Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, .002)
+                            ..rotateX(angle)
+                            ..rotateX(face ? 0 : pi),
+                          child: Container(
+                              width: 90,
+                              height: 90,
+                              decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: c, width: 4),
+                                  gradient: LinearGradient(
+                                      colors: [Colors.white, c, Colors.black],
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight),
+                                  boxShadow: [
+                                    BoxShadow(
+                                        color: c.withOpacity(.4),
+                                        blurRadius: 18)
+                                  ]),
+                              child: Icon(face ? Icons.person : Icons.smart_toy,
+                                  size: 50, color: Colors.black)))))),
+          label(
+              t < 1
+                  ? 'SORTEANDO…'
+                  : game.heads
+                      ? 'CARA • VOCÊ COMEÇA'
+                      : 'COROA • K-07 COMEÇA',
+              15,
+              c)
+        ]);
+      });
 
   Widget label(String s, [double size = 12, Color color = steel]) => Text(s,
       textAlign: TextAlign.center,
@@ -163,6 +278,7 @@ class _ConsoleState extends State<Console> {
           go(PageId.edit);
         }),
         gap,
+        action('CONFIGURAÇÕES', Icons.settings, () => go(PageId.settings)),
         TextButton(onPressed: rules, child: label('COMO JOGAR'))
       ];
   void rules() => showDialog<void>(
@@ -170,7 +286,7 @@ class _ConsoleState extends State<Console> {
       builder: (ctx) => AlertDialog(
               title: const Text('Como jogar'),
               content: const Text(
-                  'Vença três rodadas. A meta varia de 18 a 22. Chegue mais perto sem passar. Empate não dá ponto.\n\nCada turno começa com uma carta de 1 a 9. Toque em até uma carta da mão para ajustar o total. Se passar, use uma negativa antes de confirmar.\n\nComprar avança o turno. Parar fixa seu total e deixa o rival terminar. As quatro cartas da mão duram a partida inteira.'),
+                  'Vença três rodadas. A moeda decide quem começa cada rodada. Ao atingir 20, você para automaticamente. Chegue mais perto sem passar. Empate não dá ponto.\n\nCada turno começa com uma carta de 1 a 9. Toque em até uma carta da mão para ajustar o total. Se passar, use uma negativa antes de confirmar.\n\nEncerrar turno passa a vez. Parar fixa seu total e deixa o rival terminar. As quatro cartas da mão duram a partida inteira.'),
               actions: [
                 TextButton(
                     onPressed: () => Navigator.pop(ctx),
@@ -230,11 +346,9 @@ class _ConsoleState extends State<Console> {
           SizedBox(
               height: 190,
               child: CustomPaint(
-                  painter: Reactor(),
-                  child: const Icon(Icons.smart_toy_outlined,
-                      size: 85, color: red))),
+                  painter: Reactor(), child: Center(child: avatar(5, 126)))),
           label('K-07', 32, Colors.white),
-          label('SENTINELA   /   PADRÃO', 12, red),
+          label('DROIDE SENTINELA  /  PADRÃO', 12, red),
           gap,
           const Text(
               'Usa cartas numéricas e costuma parar a dois pontos da meta.',
@@ -245,7 +359,9 @@ class _ConsoleState extends State<Console> {
       ];
   Widget side(Pilot p, String name) => panel([
         Row(children: [
-          label(name, 14, Colors.white),
+          avatar(p == game.bot ? 5 : profile, 42),
+          const SizedBox(width: 8),
+          Flexible(child: label(name, 12, Colors.white)),
           const SizedBox(width: 8),
           for (int i = 0; i < 3; i++)
             Icon(Icons.diamond,
@@ -266,14 +382,18 @@ class _ConsoleState extends State<Console> {
       gap,
       side(g.bot, 'K-07'),
       const SizedBox(height: 10),
-      side(p, 'VOCÊ'),
+      side(p, names[profile]),
       gap,
-      if (g.result != null) ...[
+      if (g.phase == Phase.toss)
+        coin()
+      else if (g.phase == Phase.robot || g.phase == Phase.deal)
+        label(g.phase == Phase.robot ? 'VEZ DE K-07' : 'SUA VEZ', 14, ice)
+      else if (g.result != null) ...[
         label(g.finished ? 'FIM DA PARTIDA' : 'FIM DA RODADA'),
         label(g.result!, 26, Colors.white),
         gap,
         action(g.finished ? 'REVANCHE' : 'PRÓXIMA RODADA', Icons.arrow_forward,
-            g.finished ? start : () => setState(g.next),
+            g.finished ? start : () => move(g.next),
             hot: true)
       ] else ...[
         label(
@@ -289,15 +409,15 @@ class _ConsoleState extends State<Console> {
             opacity: g.used ? 0.45 : 1,
             child: strip([
               for (int i = 0; i < p.hand.length; i++)
-                card(p.hand[i], g.used ? null : () => setState(() => g.play(i)),
-                    56)
+                card(p.hand[i], g.used ? null : () => move(() => g.play(i)), 56)
             ])),
         gap,
         if (p.total < g.target)
-          action('COMPRAR', Icons.add, () => setState(() => g.commit(false)),
+          action('ENCERRAR TURNO', Icons.arrow_forward,
+              () => move(() => g.commit(false)),
               hot: true),
         action(over ? 'CEDER RODADA' : 'PARAR', Icons.pan_tool_outlined,
-            () => setState(() => g.commit(true)),
+            () => move(() => g.commit(true)),
             hot: p.total >= g.target)
       ]
     ];
@@ -347,6 +467,7 @@ class _ConsoleState extends State<Console> {
                                             CrossAxisAlignment.stretch,
                                         children: switch (page) {
                                           PageId.home => home(),
+                                          PageId.settings => settings(),
                                           PageId.edit => edit(),
                                           PageId.rival => rival(),
                                           PageId.table => table()

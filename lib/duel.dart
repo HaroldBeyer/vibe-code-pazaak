@@ -16,11 +16,15 @@ class Pilot {
   }
 }
 
+enum Phase { toss, deal, input, robot, done }
+
 class Duel {
   final Random rng;
   late final Pilot you, bot;
-  int target = 0, round = 0;
-  bool used = false, opening = true;
+  final int target = 20;
+  int round = 0;
+  late Phase phase;
+  bool used = false, heads = true;
   String? result;
   bool get finished => you.wins == 3 || bot.wins == 3;
   Duel(List<int> deck, {Random? random}) : rng = random ?? Random() {
@@ -32,26 +36,47 @@ class Duel {
   void next() {
     if (finished || (round > 0 && result == null)) return;
     round++;
-    opening = true;
-    target = 18 + rng.nextInt(5);
+    heads = rng.nextBool();
+    phase = Phase.toss;
+
     result = null;
     used = false;
     for (final p in [you, bot]) {
       p.reset();
-      p.field.add(draw());
     }
   }
 
   void play(int index) {
-    if (used || result != null) return;
+    if (used || phase != Phase.input) return;
     you.field.add(you.hand.removeAt(index));
     used = true;
+    if (you.total >= target) commit(true);
   }
 
-  void respond() {
+  void advance() {
+    switch (phase) {
+      case Phase.toss:
+        phase = heads ? Phase.deal : Phase.robot;
+      case Phase.deal:
+        used = false;
+        you.field.add(draw());
+        phase = Phase.input;
+        if (you.total == target ||
+            (you.total > target &&
+                !you.hand.any((n) => you.total + n <= target))) commit(true);
+      case Phase.robot:
+        _respond();
+        _resolve(you.stopped ? Phase.robot : Phase.deal);
+      case Phase.input:
+      case Phase.done:
+        return;
+    }
+  }
+
+  void _respond() {
     if (bot.stopped) return;
-    if (!opening) bot.field.add(draw());
-    opening = false;
+    bot.field.add(draw());
+
     final gap = target - bot.total;
     final options = bot.hand.where((c) => c <= gap);
     if (options.isNotEmpty) {
@@ -61,18 +86,18 @@ class Duel {
         bot.hand.remove(best);
       }
     }
-    bot.stopped =
-        bot.total >= target - 2 || (you.stopped && bot.total > you.total);
+    bot.stopped = bot.total >= target ||
+        (you.stopped ? bot.total > you.total : bot.total >= target - 2);
   }
 
   void commit(bool stop) {
-    if (result != null) return;
+    if (phase != Phase.input) return;
     you.stopped = stop || you.total >= target;
-    if (you.total <= target) {
-      do {
-        respond();
-      } while (you.stopped && !bot.stopped);
-    }
+    _resolve(bot.stopped ? Phase.deal : Phase.robot);
+  }
+
+  void _resolve(Phase nextPhase) {
+    phase = nextPhase;
     if (you.total > target ||
         bot.total > target ||
         (you.stopped && bot.stopped)) {
@@ -88,9 +113,7 @@ class Duel {
           : diff > 0
               ? 'Você venceu'
               : 'K-07 venceu';
-    } else {
-      you.field.add(draw());
-      used = false;
+      phase = Phase.done;
     }
   }
 }
